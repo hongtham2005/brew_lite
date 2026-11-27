@@ -3,9 +3,15 @@
 // Yêu cầu: Node.js v18+
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3001';
-const TOTAL_USERS = Number(process.env.TOTAL_USERS) || 20;
-const CONCURRENCY = Number(process.env.CONCURRENCY) || 5;
-const DELAY_MS = Number(process.env.DELAY_MS) || 50;
+
+function parsePositiveInt(value, fallback) {
+  const num = Number(value);
+  return Number.isInteger(num) && num > 0 ? num : fallback;
+}
+
+const TOTAL_USERS = parsePositiveInt(process.env.TOTAL_USERS, 20);
+const CONCURRENCY = parsePositiveInt(process.env.CONCURRENCY, 5);
+const DELAY_MS = Math.max(0, Number(process.env.DELAY_MS) || 50);
 
 // Thông tin kết nối Postman API (cách 2)
 const POSTMAN_API_KEY = process.env.POSTMAN_API_KEY || '';
@@ -13,10 +19,12 @@ const POSTMAN_ENV_ID = process.env.POSTMAN_ENV_ID || '';
 const POSTMAN_ENV_NAME = process.env.POSTMAN_ENV_NAME || 'BrewLite Local';
 
 function generateRandomUser(index) {
-  const randomNum = Math.floor(100000 + Math.random() * 900000);
+  const randomNum = Math.floor(1000 + Math.random() * 9000);
+  const suffix = `${index}_${randomNum}`;
+  const prefix = `u_`.slice(0, Math.max(2, 30 - suffix.length));
   const timestamp = Date.now().toString().slice(-6);
   return {
-    username: `user_${index}_${randomNum}`.slice(0, 30), // 2-30 ký tự theo RegisterDto
+    username: `${prefix}${suffix}`.slice(0, 30),
     email: `brewtest_${timestamp}_${index}_${randomNum}@example.com`,
     password: `Pass@${randomNum}99`,
   };
@@ -171,17 +179,25 @@ async function runPerformanceTest() {
 
   const totalDurationMs = Number((performance.now() - totalStart).toFixed(2));
 
+  const registeredList = results.filter(
+    (r) => r.registerStatus && r.registerStatus >= 200 && r.registerStatus < 300,
+  );
   const successList = results.filter((r) => !r.error);
   const failedList = results.filter((r) => r.error);
 
   const avgRegTime =
-    results.reduce((sum, r) => sum + r.registerTimeMs, 0) / results.length;
+    registeredList.length > 0
+      ? registeredList.reduce((sum, r) => sum + r.registerTimeMs, 0) / registeredList.length
+      : 0;
+  const maxRegTime =
+    registeredList.length > 0 ? Math.max(...registeredList.map((r) => r.registerTimeMs)) : 0;
+  const minRegTime =
+    registeredList.length > 0 ? Math.min(...registeredList.map((r) => r.registerTimeMs)) : 0;
+
   const avgLoginTime =
     successList.length > 0
       ? successList.reduce((sum, r) => sum + r.loginTimeMs, 0) / successList.length
       : 0;
-  const maxRegTime = Math.max(...results.map((r) => r.registerTimeMs));
-  const minRegTime = Math.min(...results.map((r) => r.registerTimeMs));
 
   console.log(`\n=== KẾT QUẢ PERFORMANCE TEST ===`);
   console.log(`Tổng thời gian chạy     : ${totalDurationMs} ms (${(totalDurationMs / 1000).toFixed(2)}s)`);
@@ -195,10 +211,13 @@ async function runPerformanceTest() {
     failedList.slice(0, 5).forEach((f) => console.log(`- ${f.user.email}: ${f.error}`));
   }
 
-  // Lấy user thành công mới nhất để đồng bộ lên Postman Environment
-  if (successList.length > 0) {
-    const latestValid = successList[successList.length - 1];
+  // Lấy user thành công mới nhất có accessToken để đồng bộ lên Postman Environment
+  const tokenReadyList = successList.filter((r) => Boolean(r.accessToken));
+  if (tokenReadyList.length > 0) {
+    const latestValid = tokenReadyList[tokenReadyList.length - 1];
     await syncToPostmanEnv(latestValid);
+  } else if (successList.length > 0) {
+    console.log('\n[Postman Sync] Có user thành công nhưng không lấy được access_token.');
   }
 }
 

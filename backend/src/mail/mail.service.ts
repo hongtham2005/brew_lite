@@ -1,40 +1,68 @@
 import { Injectable, Logger } from '@nestjs/common';
-import * as nodemailer from 'nodemailer';
+
+interface MailPayload {
+  to: string;
+  subject: string;
+  html: string;
+  text?: string;
+  from?: string;
+}
 
 @Injectable()
 export class MailService {
   private readonly logger = new Logger(MailService.name);
-  private readonly transporter: nodemailer.Transporter;
-
-  constructor() {
-    const port = Number(process.env.MAIL_PORT) || 587;
-    this.transporter = nodemailer.createTransport({
-      host: process.env.MAIL_HOST,
-      port,
-      secure: port === 465,
-      connectionTimeout: 15000,
-      greetingTimeout: 10000,
-      socketTimeout: 20000,
-      auth: {
-        user: process.env.MAIL_USER,
-        pass: process.env.MAIL_PASS?.replace(/\s/g, ''),
-      },
-    });
-  }
+  private readonly resendApiKey = process.env.RESEND_API_KEY;
+  private readonly defaultFrom =
+    process.env.MAIL_FROM || 'BrewLite <onboarding@resend.dev>';
 
   private async sleep(ms: number) {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  private async sendWithRetry(mailOptions: nodemailer.SendMailOptions, retries = 3) {
+  private async sendWithRetry(mailOptions: MailPayload, retries = 3) {
+    if (!this.resendApiKey) {
+      throw new Error('Thiếu RESEND_API_KEY trong biến môi trường');
+    }
+
     for (let attempt = 1; attempt <= retries; attempt++) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 15000);
+
       try {
-        const info = await this.transporter.sendMail(mailOptions);
-        this.logger.log(`Gửi mail thành công tới ${mailOptions.to} (lần ${attempt}): ${info.messageId}`);
-        return info;
+        const res = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${this.resendApiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: mailOptions.from || this.defaultFrom,
+            to: [mailOptions.to],
+            subject: mailOptions.subject,
+            html: mailOptions.html,
+            text: mailOptions.text,
+          }),
+          signal: controller.signal,
+        });
+
+        clearTimeout(timeoutId);
+
+        if (!res.ok) {
+          const errBody = await res.text();
+          throw new Error(`Resend HTTP ${res.status}: ${errBody}`);
+        }
+
+        const result = await res.json();
+        this.logger.log(
+          `Gửi mail thành công tới ${mailOptions.to} (lần ${attempt}): ${result?.id || 'ok'}`,
+        );
+        return result;
       } catch (err: any) {
+        clearTimeout(timeoutId);
+        const message =
+          err?.name === 'AbortError' ? 'Request timeout (15000ms)' : err?.message || err;
         this.logger.warn(
-          `Gửi mail tới ${mailOptions.to} thất bại (lần ${attempt}/${retries}): ${err?.message || err}`,
+          `Gửi mail tới ${mailOptions.to} thất bại (lần ${attempt}/${retries}): ${message}`,
         );
         if (attempt === retries) {
           throw err;
@@ -46,7 +74,6 @@ export class MailService {
 
   async sendUserWelcome(to: string, name: string) {
     await this.sendWithRetry({
-      from: process.env.MAIL_FROM || '"BrewLite" <no-reply@brewlite.com>',
       to,
       subject: 'Chào mừng đến với BrewLite!',
       html: `
@@ -114,7 +141,6 @@ export class MailService {
       : '';
 
     await this.sendWithRetry({
-      from: process.env.MAIL_FROM || '"BrewLite" <no-reply@brewlite.com>',
       to,
       subject: `BrewLite – Vui lòng xác nhận đơn hàng #${data.orderId}`,
       text: `Thanh toán đơn hàng #${data.orderId} đã được VNPay xác nhận. Bấm vào liên kết sau để xác nhận đơn hàng và xem kết quả: ${data.confirmationUrl || ''}`,

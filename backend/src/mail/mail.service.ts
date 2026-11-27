@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import * as nodemailer from 'nodemailer';
 
 @Injectable()
 export class MailService {
+  private readonly logger = new Logger(MailService.name);
   private readonly transporter: nodemailer.Transporter;
 
   constructor() {
@@ -11,6 +12,9 @@ export class MailService {
       host: process.env.MAIL_HOST,
       port,
       secure: port === 465,
+      connectionTimeout: 15000,
+      greetingTimeout: 10000,
+      socketTimeout: 20000,
       auth: {
         user: process.env.MAIL_USER,
         pass: process.env.MAIL_PASS?.replace(/\s/g, ''),
@@ -18,8 +22,30 @@ export class MailService {
     });
   }
 
+  private async sleep(ms: number) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  private async sendWithRetry(mailOptions: nodemailer.SendMailOptions, retries = 3) {
+    for (let attempt = 1; attempt <= retries; attempt++) {
+      try {
+        const info = await this.transporter.sendMail(mailOptions);
+        this.logger.log(`Gửi mail thành công tới ${mailOptions.to} (lần ${attempt}): ${info.messageId}`);
+        return info;
+      } catch (err: any) {
+        this.logger.warn(
+          `Gửi mail tới ${mailOptions.to} thất bại (lần ${attempt}/${retries}): ${err?.message || err}`,
+        );
+        if (attempt === retries) {
+          throw err;
+        }
+        await this.sleep(1500 * attempt);
+      }
+    }
+  }
+
   async sendUserWelcome(to: string, name: string) {
-    await this.transporter.sendMail({
+    await this.sendWithRetry({
       from: process.env.MAIL_FROM || '"BrewLite" <no-reply@brewlite.com>',
       to,
       subject: 'Chào mừng đến với BrewLite!',
@@ -87,11 +113,11 @@ export class MailService {
       `
       : '';
 
-    await this.transporter.sendMail({
+    await this.sendWithRetry({
       from: process.env.MAIL_FROM || '"BrewLite" <no-reply@brewlite.com>',
       to,
       subject: `BrewLite – Vui lòng xác nhận đơn hàng #${data.orderId}`,
-      text: `Thanh toán đơn hàng #${data.orderId} đã được VNPay xác nhận. Bấm vào liên kết sau để xác nhận đơn hàng và xem kết quả: ${data.confirmationUrl}`,
+      text: `Thanh toán đơn hàng #${data.orderId} đã được VNPay xác nhận. Bấm vào liên kết sau để xác nhận đơn hàng và xem kết quả: ${data.confirmationUrl || ''}`,
       html: `
         <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;background:#fafafa">
           <div style="background:#fff;border-radius:12px;padding:24px;border:1px solid #eee">

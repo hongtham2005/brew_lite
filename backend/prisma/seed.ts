@@ -6,7 +6,9 @@ import { PrismaClient } from '../src/generated/prisma/client';
 config({ path: resolve(__dirname, '../../.env') });
 config({ path: resolve(__dirname, '../.env') });
 
-const connectionString = 'postgresql://brewlite:password@localhost:5432/brewlite?schema=public';
+const connectionString =
+  process.env.DATABASE_URL ??
+  'postgresql://brewlite:password@localhost:5432/brewlite?schema=public'; 
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString }),

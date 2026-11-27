@@ -245,8 +245,11 @@ export default function CheckoutPage() {
       setPromoLoading(true);
       setPromoError('');
       const res = await fetch(
-        `http://localhost:3001/orders/promo/check?code=${promoCode.trim()}&amount=${totalAmount}`,
+        `${API_BASE_URL}/orders/promo/check?code=${encodeURIComponent(promoCode.trim())}&amount=${totalAmount}`,
       );
+      //     const res = await fetch(
+      //   `http://localhost:3001/orders/promo/check?code=${promoCode.trim()}&amount=${totalAmount}`,
+      // );
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.message || 'Mã giảm giá không hợp lệ');
@@ -408,6 +411,11 @@ export default function CheckoutPage() {
               Đơn hàng #{awaitingConfirmation.orderId} đã được thanh toán.
               Vui lòng mở email và bấm “Xác nhận đơn hàng” để hoàn tất.
             </p>
+            {awaitingConfirmation.emailStatus === 'failed' && (
+              <p className="text-xs text-red-600 font-medium">
+                ⚠️ Không gửi được email xác nhận tự động. Vui lòng kiểm tra thư mục Spam hoặc log hệ thống.
+              </p>
+            )}
             <p className="text-xs text-gray-500">
               Trang web sẽ tự động xuất hóa đơn tại đây ngay khi bạn bấm xác nhận qua email.
             </p>

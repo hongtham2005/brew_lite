@@ -82,9 +82,8 @@ export class PaymentsService {
       );
     }
 
-
     const orderTotal = Number(order.total);
-    console.log("So sánh tiền:", { guiLen: dto.amount, trongDB: orderTotal });
+    console.log('So sánh tiền:', { guiLen: dto.amount, trongDB: orderTotal });
     if (!Number.isSafeInteger(orderTotal) || dto.amount !== orderTotal) {
       throw new BadRequestException(
         'Số tiền thanh toán không khớp với tổng tiền đơn hàng.',
@@ -211,7 +210,7 @@ export class PaymentsService {
       };
     }
 
-    // Thanh toán thành công
+    // Thanh toán thành công: cập nhật trạng thái thanh toán & đơn hàng, chưa cộng điểm Loyalty
     const processed = await this.prisma.$transaction(async (tx) => {
       const transition = await tx.payment.updateMany({
         where: { orderId: result.orderId, status: 'PENDING' },
@@ -229,12 +228,6 @@ export class PaymentsService {
         where: { id: result.orderId },
         data: { status: 'PAID' },
       });
-
-      await this.loyaltyService.addLoyaltyPoints(
-        tx,
-        order.userId,
-        result.amount,
-      );
 
       return true;
     });
@@ -333,7 +326,8 @@ export class PaymentsService {
     }
 
     try {
-      const recipient = order.user?.email || process.env.PAYMENT_CONFIRMATION_EMAIL?.trim();
+      const recipient =
+        order.user?.email || process.env.PAYMENT_CONFIRMATION_EMAIL?.trim();
       if (!recipient) {
         throw new BadRequestException('Không có email nhận xác nhận đơn hàng.');
       }
@@ -393,12 +387,20 @@ export class PaymentsService {
     message?: string;
   }> {
     const tokenHash = createHash('sha256').update(token).digest('hex');
-    
+
     // Tìm payment bằng token hash
     const payment = await this.prisma.payment.findUnique({
       where: { confirmationTokenHash: tokenHash },
       include: {
-        order: { select: { id: true, total: true, customerName: true, userId: true } },
+        order: {
+          select: {
+            id: true,
+            total: true,
+            customerName: true,
+            userId: true,
+            user: { select: { email: true } },
+          },
+        },
       },
     });
 
@@ -409,8 +411,15 @@ export class PaymentsService {
       );
     }
 
+    if (payment.confirmedAt) {
+      throw new BadRequestException(
+        'Đơn hàng này đã được xác nhận qua email trước đó.',
+      );
+    }
+
     const accessToken = this.jwtService.sign({
       sub: payment.order.userId,
+      email: payment.order.user?.email,
     });
 
     if (
@@ -422,14 +431,32 @@ export class PaymentsService {
       );
     }
 
-    // 🌟 2. XÁC NHẬN THÀNH CÔNG LẦN ĐẦU: 
-    // Vừa lưu thời gian confirmedAt, vừa "bẻ khóa" (xóa/đổi) token hash đi để không bao giờ dùng lại được nữa
-    await this.prisma.payment.update({
-      where: { id: payment.id },
-      data: { 
-        confirmedAt: new Date(),
-        confirmationTokenHash: 'REVOKED_' + randomBytes(16).toString('hex'), // Vô hiệu hóa vĩnh viễn token này
-      },
+    // 🌟 2. XÁC NHẬN THÀNH CÔNG LẦN ĐẦU:
+    // Vừa lưu thời gian confirmedAt, vừa "bẻ khóa" token hash và cộng điểm Loyalty trong cùng transaction
+    await this.prisma.$transaction(async (tx) => {
+      const confirmed = await tx.payment.updateMany({
+        where: {
+          id: payment.id,
+          status: 'SUCCESS',
+          confirmedAt: null,
+        },
+        data: {
+          confirmedAt: new Date(),
+          confirmationTokenHash: 'REVOKED_' + randomBytes(16).toString('hex'),
+        },
+      });
+
+      if (confirmed.count === 0) {
+        throw new BadRequestException(
+          'Đơn hàng này đã được xác nhận qua email trước đó.',
+        );
+      }
+
+      await this.loyaltyService.addLoyaltyPoints(
+        tx,
+        payment.order.userId,
+        payment.order.total,
+      );
     });
 
     return {
@@ -438,7 +465,6 @@ export class PaymentsService {
     };
   }
 
-  // Đảm bảo hàm phụ trợ emailConfirmationResult này nằm NGAY BÊN DƯỚI trong cùng class PaymentsService:
   private emailConfirmationResult(payment: {
     orderId: number;
     order: { total: number; customerName: string | null };
@@ -459,6 +485,6 @@ export class PaymentsService {
     ).replace(/\/+$/, '');
     const url = new URL('/payment-confirmation', baseUrl);
     url.searchParams.set('token', token);
-    return url.toString(); 
+    return url.toString();
   }
 }

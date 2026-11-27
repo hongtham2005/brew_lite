@@ -44,7 +44,7 @@ jobs:
 
       - name: Unit Test
         run: npm test -- --passWithNoTests
-        # --passWithNoTests để không fail nếu chưa có test (Sprint 1)
+        # --passWithNoTests để không fail nếu chưa có test
 
       - name: Build
         run: npm run build

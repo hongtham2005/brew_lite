@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useCartStore } from '@/stores/cartStore';
+import { API_BASE_URL } from '@/lib/api';
 
 export default function CheckoutPage() {
   const router = useRouter();
@@ -89,10 +90,10 @@ export default function CheckoutPage() {
     let active = true;
     const checkInterval = setInterval(async () => {
       try {
-        const res = await fetch(
-          `http://localhost:3001/orders/${encodeURIComponent(awaitingConfirmation.orderId)}`,
-          { headers: { Authorization: `Bearer ${token}` } },
-        );
+    const res = await fetch(
+      `${API_BASE_URL}/orders/${encodeURIComponent(awaitingConfirmation.orderId)}`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
         if (!res.ok) return;
 
         const order = await res.json();
@@ -146,7 +147,7 @@ export default function CheckoutPage() {
     const checkPayment = async () => {
       try {
         const res = await fetch(
-          `http://localhost:3001/orders/${encodeURIComponent(orderId)}`,
+          `${API_BASE_URL}/orders/${encodeURIComponent(orderId)}`,
           { headers: { Authorization: `Bearer ${token}` } },
         );
         if (res.status === 401) {
@@ -274,7 +275,7 @@ export default function CheckoutPage() {
         router.replace('/login?redirect=%2Fcheckout');
         return;
       }
-      const orderRes = await fetch('http://localhost:3001/orders', {
+      const orderRes = await fetch(`${API_BASE_URL}/orders`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -303,7 +304,7 @@ export default function CheckoutPage() {
       const idempotencyKey =
         'key-' + Date.now() + '-' + Math.random().toString(36).substring(2, 9);
 
-      const paymentRes = await fetch('http://localhost:3001/payments', {
+      const paymentRes = await fetch(`${API_BASE_URL}/payments`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

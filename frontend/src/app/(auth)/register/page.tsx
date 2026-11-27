@@ -9,6 +9,7 @@ import {
   clearCartWhenChangingAccount,
   notifyAuthChanged,
 } from '@/lib/auth-session';
+import { API_BASE_URL } from '@/lib/api';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -32,7 +33,7 @@ export default function RegisterPage() {
 
     try {
       // 1. Đăng ký
-      const res = await fetch('http://localhost:3001/auth/register', {
+      const res = await fetch(`${API_BASE_URL}/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, email, password }),
@@ -45,7 +46,7 @@ export default function RegisterPage() {
       }
 
       // 2. Tự động đăng nhập ngay sau khi đăng ký thành công
-      const loginRes = await fetch('http://localhost:3001/auth/login', {
+      const loginRes = await fetch(`${API_BASE_URL}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),

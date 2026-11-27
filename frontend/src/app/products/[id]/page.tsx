@@ -4,6 +4,7 @@
 import React, { useEffect, useState } from 'react';
 import { useCartStore } from '@/stores/cartStore';
 import { useParams, useRouter } from 'next/navigation';
+import { API_BASE_URL } from '@/lib/api';
 
 interface Product {
   id: number;
@@ -45,7 +46,7 @@ export default function ProductDetailPage() {
     const fetchProductDetail = async () => {
       try {
         setLoading(true);
-        const res = await fetch(`http://localhost:3001/products/${id}`);
+        const res = await fetch(`${API_BASE_URL}/products/${encodeURIComponent(String(id))}`);
         if (!res.ok) throw new Error('Không thể tải thông tin sản phẩm!');
 
         const data = await res.json();

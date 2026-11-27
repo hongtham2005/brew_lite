@@ -2,6 +2,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { API_BASE_URL } from '@/lib/api';
 
 interface OrderItem {
   id: number;
@@ -51,7 +52,7 @@ export default function OrderHistoryPage() {
 
     const fetchOrders = async () => {
       try {
-        const res = await fetch('http://localhost:3001/orders/me', {
+        const res = await fetch(`${API_BASE_URL}/orders/me`, {
           headers: {
             Authorization: `Bearer ${token}`,
           },
@@ -82,7 +83,7 @@ export default function OrderHistoryPage() {
       if (emailToken) {
         try {
           // Gọi API xác nhận đơn hàng từ email ngay tại trang orders
-          const confirmRes = await fetch('http://localhost:3001/payments/email/confirm', {
+          const confirmRes = await fetch(`${API_BASE_URL}/payments/email/confirm`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ token: emailToken }),

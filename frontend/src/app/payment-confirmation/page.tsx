@@ -1,4 +1,5 @@
 'use client';
+import { API_BASE_URL } from '@/lib/api';
 import { useEffect, useState } from 'react';
 
 export default function PaymentConfirmationPage() {
@@ -17,7 +18,7 @@ export default function PaymentConfirmationPage() {
     const confirmOrder = async () => {
       try {
         const response = await fetch(
-          'http://localhost:3001/payments/email/confirm',
+          `${API_BASE_URL}/payments/email/confirm`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },

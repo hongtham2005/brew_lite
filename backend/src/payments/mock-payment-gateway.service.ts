@@ -3,6 +3,11 @@ import { MailService } from '../mail/mail.service';
 
 @Injectable()
 export class MockPaymentGatewayService {
+  private readonly backendUrl = (
+    process.env.BACKEND_URL ||
+    process.env.API_BASE_URL ||
+    `http://localhost:${process.env.PORT || 3001}`
+  ).replace(/\/+$/, '');
   constructor(private mailService: MailService) {}
 
   // 1. Cổng thanh toán nhận yêu cầu tạo giao dịch từ BrewLite
@@ -38,7 +43,9 @@ export class MockPaymentGatewayService {
     customerName: string,
     items: Array<{ name: string; size: string; qty: number; topping?: string }>
   ) {
-    const gatewayConfirmUrl = `http://localhost:3001/payments/gateway/confirm?orderId=${orderId}&amount=${amount}`;
+    const gatewayConfirmUrl = `${this.backendUrl}/payments/gateway/confirm?orderId=${encodeURIComponent(
+      String(orderId),
+    )}&amount=${encodeURIComponent(String(amount))}`;
 
     // Render danh sách món thành các thẻ HTML `<li>`
     const itemsHtml = items.length > 0 
@@ -89,7 +96,7 @@ export class MockPaymentGatewayService {
     console.log(`[MockPaymentGateway] Đang bắn Webhook báo cáo kết quả về server BrewLite cho đơn hàng #${orderId}...`);
 
     try {
-      const response = await fetch('http://localhost:3001/payments/webhook', {
+      const response = await fetch(`${this.backendUrl}/payments/webhook`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

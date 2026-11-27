@@ -13,12 +13,18 @@ export interface PaymentGatewayResult {
 
 @Injectable()
 export class OnlinePaymentGatewayService {
+  private readonly backendUrl = (
+    process.env.BACKEND_URL ||
+    process.env.API_BASE_URL ||
+    `http://localhost:${process.env.PORT || 3001}`
+  ).replace(/\/+$/, '');
+  
   private vnpUrl =
     process.env.VNPAY_URL ||
     'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html';
   private returnUrl =
     process.env.VNPAY_RETURN_URL ||
-    'http://localhost:3001/payments/vnpay/return';
+    `${this.backendUrl}/payments/vnpay/return`;
 
   async createPaymentUrl(
     orderId: number,

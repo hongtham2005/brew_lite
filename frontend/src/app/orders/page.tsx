@@ -43,66 +43,83 @@ export default function OrderHistoryPage() {
     }
   };
 
-  useEffect(() => {
+useEffect(() => {
+  const urlParams = new URLSearchParams(window.location.search);
+  const emailToken =
+    urlParams.get('token') || sessionStorage.getItem('pending_email_token');
+
+  const fetchOrders = async (token: string) => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/orders/me`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      if (res.status === 401) {
+        localStorage.removeItem('access_token');
+        localStorage.removeItem('user');
+        window.dispatchEvent(new Event('auth-change'));
+        router.replace('/login?redirect=%2Forders');
+        return;
+      }
+
+      if (!res.ok) {
+        throw new Error('Không thể tải lịch sử đơn hàng');
+      }
+
+      const data = await res.json();
+      if (Array.isArray(data)) {
+        setOrders(data);
+      }
+    } catch (err) {
+      console.error('Lỗi tải lịch sử đơn hàng:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+    // 🌟 Kiểm tra xem URL có chứa token xác nhận từ email gửi sang không
+const initPage = async () => {
+    if (emailToken) {
+      try {
+        const confirmRes = await fetch(`${API_BASE_URL}/payments/email/confirm`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: emailToken }),
+        });
+        const confirmData = await confirmRes.json().catch(() => ({}));
+
+        if (confirmRes.ok) {
+          sessionStorage.removeItem('pending_email_token');
+          setNotification(
+            `Xác nhận thành công đơn hàng #${confirmData.orderId}! Bạn nhận được +${confirmData.pointsEarned ?? 0} điểm Loyalty.`,
+          );
+        } else {
+          setNotification(
+            confirmData?.message || 'Liên kết xác nhận không hợp lệ hoặc đã hết hạn.',
+          );
+        }
+      } catch (e) {
+        console.error('Lỗi xác nhận token từ email:', e);
+      } finally {
+        window.history.replaceState({}, '', '/orders');
+      }
+    }
+
     const token = localStorage.getItem('access_token');
     if (!token) {
+      if (emailToken) {
+        sessionStorage.setItem('pending_email_token', emailToken);
+      }
       router.push('/login?redirect=/orders');
       return;
     }
 
-    const fetchOrders = async () => {
-      try {
-        const res = await fetch(`${API_BASE_URL}/orders/me`, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
-        if (res.status === 401) {
-          localStorage.removeItem('access_token');
-          localStorage.removeItem('user');
-          router.replace('/login?redirect=%2Forders');
-          throw new Error('Phiên đăng nhập đã hết hạn');
-        }
-        if (!res.ok) throw new Error('Không thể tải lịch sử đơn hàng');
-        const data = await res.json();
-        if (Array.isArray(data)) {
-          setOrders(data);
-        }
-      } catch (err) {
-        console.error('Lỗi tải lịch sử đơn hàng:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
+    await fetchOrders(token);
+  };
 
-    // 🌟 Kiểm tra xem URL có chứa token xác nhận từ email gửi sang không
-    const urlParams = new URLSearchParams(window.location.search);
-    const emailToken = urlParams.get('token');
-
-    const initPage = async () => {
-      if (emailToken) {
-        try {
-          // Gọi API xác nhận đơn hàng từ email ngay tại trang orders
-          const confirmRes = await fetch(`${API_BASE_URL}/payments/email/confirm`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ token: emailToken }),
-          });
-          const confirmData = await confirmRes.json();
-          if (confirmRes.ok) {
-            setNotification(`Xác nhận thành công đơn hàng #${confirmData.orderId}! Bạn nhận được +${confirmData.pointsEarned} điểm Loyalty.`);
-          }
-        } catch (e) {
-          console.error('Lỗi xác nhận token từ email:', e);
-        }
-        // Xóa token trên URL cho gọn thanh địa chỉ mà không cần load lại trang
-        window.history.replaceState({}, '', '/orders');
-      }
-      await fetchOrders();
-    };
-
-    void initPage();
-  }, [router]);
+  void initPage();
+}, [router]);
 
   if (loading) {
     return <div className="min-h-screen flex items-center justify-center text-gray-500">Đang tải lịch sử đơn hàng...</div>;

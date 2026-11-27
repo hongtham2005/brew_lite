@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 export default function PaymentConfirmationPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [confirmed, setConfirmed] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -34,10 +35,12 @@ export default function PaymentConfirmationPage() {
 
         if (data.access_token) {
           localStorage.setItem('access_token', data.access_token);
+          window.dispatchEvent(new Event('auth-change'));
         }
 
         if (active) {
-          // 🌟 BẮN TOÀN BỘ DỮ LIỆU HÓA ĐƠN SANG CHO TAB A
+          setConfirmed(true);
+
           const channel = new BroadcastChannel('brewlite_payment_channel');
           channel.postMessage({
             type: 'PAYMENT_CONFIRMED',
@@ -48,7 +51,6 @@ export default function PaymentConfirmationPage() {
           });
           channel.close();
 
-          // 🌟 TỰ ĐỘNG ĐÓNG TAB B NÀY LẠI NGAY LẬP TỨC
           setTimeout(() => {
             window.close();
           }, 500);
@@ -79,13 +81,25 @@ export default function PaymentConfirmationPage() {
         {loading ? (
           <>
             <div className="w-10 h-10 border-4 border-amber-200 border-t-amber-700 rounded-full animate-spin mx-auto" />
-            <p className="text-gray-700 font-medium">Đang xác nhận đơn hàng & chuyển về tab cũ...</p>
+            <p className="text-gray-700 font-medium">
+              Đang xác nhận đơn hàng &amp; chuyển về trang cũ...
+            </p>
           </>
         ) : error ? (
           <p className="text-red-600 text-sm">{error}</p>
-        ) : (
-          <p className="text-emerald-700 font-semibold">Đã xác nhận! Đang quay lại tab chính...</p>
-        )}
+        ) : confirmed ? (
+          <div className="space-y-3">
+            <p className="text-emerald-700 font-semibold">
+              Đã xác nhận! Đang quay lại trang chính...
+            </p>
+            <a
+              href="/orders"
+              className="inline-block px-4 py-2 rounded-xl bg-amber-700 text-white text-sm font-semibold hover:bg-amber-800 transition"
+            >
+              Xem lịch sử đơn hàng
+            </a>
+          </div>
+        ) : null}
       </div>
     </div>
   );

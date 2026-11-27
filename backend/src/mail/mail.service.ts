@@ -11,36 +11,50 @@ interface MailPayload {
 @Injectable()
 export class MailService {
   private readonly logger = new Logger(MailService.name);
-  private readonly resendApiKey = process.env.RESEND_API_KEY;
+  private readonly brevoApiKey = process.env.BREVO_API_KEY;
   private readonly defaultFrom =
-    process.env.MAIL_FROM || 'BrewLite <onboarding@resend.dev>';
+    process.env.MAIL_FROM || 'BrewLite <no-reply@brewlite.com>';
+
+  private parseFrom(fromHeader: string) {
+    const match = fromHeader.match(/^(?:"?([^"]*)"?\s)?<([^>]+)>$/);
+    if (match) {
+      return {
+        name: (match[1] || 'BrewLite').trim(),
+        email: match[2].trim(),
+      };
+    }
+    return { name: 'BrewLite', email: fromHeader.trim() };
+  }
 
   private async sleep(ms: number) {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   private async sendWithRetry(mailOptions: MailPayload, retries = 3) {
-    if (!this.resendApiKey) {
-      throw new Error('Thiếu RESEND_API_KEY trong biến môi trường');
+    if (!this.brevoApiKey) {
+      throw new Error('Thiếu BREVO_API_KEY trong biến môi trường');
     }
+
+    const sender = this.parseFrom(mailOptions.from || this.defaultFrom);
 
     for (let attempt = 1; attempt <= retries; attempt++) {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 15000);
 
       try {
-        const res = await fetch('https://api.resend.com/emails', {
+        const res = await fetch('https://api.brevo.com/v3/smtp/email', {
           method: 'POST',
           headers: {
-            Authorization: `Bearer ${this.resendApiKey}`,
+            'api-key': this.brevoApiKey,
             'Content-Type': 'application/json',
+            Accept: 'application/json',
           },
           body: JSON.stringify({
-            from: mailOptions.from || this.defaultFrom,
-            to: [mailOptions.to],
+            sender,
+            to: [{ email: mailOptions.to }],
             subject: mailOptions.subject,
-            html: mailOptions.html,
-            text: mailOptions.text,
+            htmlContent: mailOptions.html,
+            ...(mailOptions.text ? { textContent: mailOptions.text } : {}),
           }),
           signal: controller.signal,
         });
@@ -49,18 +63,20 @@ export class MailService {
 
         if (!res.ok) {
           const errBody = await res.text();
-          throw new Error(`Resend HTTP ${res.status}: ${errBody}`);
+          throw new Error(`Brevo HTTP ${res.status}: ${errBody}`);
         }
 
         const result = await res.json();
         this.logger.log(
-          `Gửi mail thành công tới ${mailOptions.to} (lần ${attempt}): ${result?.id || 'ok'}`,
+          `Gửi mail qua Brevo thành công tới ${mailOptions.to} (lần ${attempt}): ${result?.messageId || 'ok'}`,
         );
         return result;
       } catch (err: any) {
         clearTimeout(timeoutId);
         const message =
-          err?.name === 'AbortError' ? 'Request timeout (15000ms)' : err?.message || err;
+          err?.name === 'AbortError'
+            ? 'Request timeout (15000ms)'
+            : err?.message || err;
         this.logger.warn(
           `Gửi mail tới ${mailOptions.to} thất bại (lần ${attempt}/${retries}): ${message}`,
         );

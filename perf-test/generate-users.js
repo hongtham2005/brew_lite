@@ -1,7 +1,3 @@
-// generate-users-v2.js
-// Tạo user ngẫu nhiên, đo hiệu năng Register + Login và tự động đồng bộ access_token lên Postman Environment
-// Yêu cầu: Node.js v18+
-
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3001';
 
 function parsePositiveInt(value, fallback) {
@@ -13,7 +9,6 @@ const TOTAL_USERS = parsePositiveInt(process.env.TOTAL_USERS, 20);
 const CONCURRENCY = parsePositiveInt(process.env.CONCURRENCY, 5);
 const DELAY_MS = Math.max(0, Number(process.env.DELAY_MS) || 50);
 
-// Thông tin kết nối Postman API (cách 2)
 const POSTMAN_API_KEY = process.env.POSTMAN_API_KEY || '';
 const POSTMAN_ENV_ID = process.env.POSTMAN_ENV_ID || '';
 const POSTMAN_ENV_NAME = process.env.POSTMAN_ENV_NAME || 'BrewLite Local';
@@ -30,70 +25,29 @@ function generateRandomUser(index) {
   };
 }
 
-async function registerAndLogin(user) {
-  const result = {
-    user,
-    accessToken: null,
-    registerStatus: null,
-    registerTimeMs: 0,
-    loginStatus: null,
-    loginTimeMs: 0,
-    error: null,
-  };
-
+async function createUser(user) {
   try {
-    // 1. Gọi API Register
-    const regStart = performance.now();
-    const regRes = await fetch(`${BASE_URL}/auth/register`, {
+    const res = await fetch(`${BASE_URL}/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(user),
     });
-    result.registerTimeMs = Number((performance.now() - regStart).toFixed(2));
-    result.registerStatus = regRes.status;
 
-    if (!regRes.ok) {
-      const errBody = await regRes.text();
-      result.error = `Register failed (${regRes.status}): ${errBody}`;
-      return result;
+    if (!res.ok) {
+      const errBody = await res.text();
+      return { ok: false, user, error: `HTTP ${res.status}: ${errBody}` };
     }
 
-    // 2. Gọi API Login để lấy JWT access_token
-    const loginStart = performance.now();
-    const loginRes = await fetch(`${BASE_URL}/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: user.email,
-        password: user.password,
-      }),
-    });
-    result.loginTimeMs = Number((performance.now() - loginStart).toFixed(2));
-    result.loginStatus = loginRes.status;
-
-    if (!loginRes.ok) {
-      const errBody = await loginRes.text();
-      result.error = `Login failed (${loginRes.status}): ${errBody}`;
-      return result;
-    }
-
-    const loginData = await loginRes.json();
-    result.accessToken = loginData.access_token || loginData.accessToken || null;
+    return { ok: true, user, error: null };
   } catch (err) {
-    result.error = err.message;
+    return { ok: false, user, error: err.message };
   }
-
-  return result;
 }
 
-async function syncToPostmanEnv(validItem) {
-  if (!POSTMAN_API_KEY || !POSTMAN_ENV_ID) {
-    console.log('\n[Postman Sync] Bỏ qua vì chưa cấu hình POSTMAN_API_KEY hoặc POSTMAN_ENV_ID.');
-    return;
-  }
+async function syncLastUserToPostman(user) {
+  if (!POSTMAN_API_KEY || !POSTMAN_ENV_ID || !user) return;
 
   try {
-    // Lấy danh sách biến hiện có của Environment để tránh ghi đè mất các biến cũ khác
     let existingValues = [];
     let envName = POSTMAN_ENV_NAME;
 
@@ -109,10 +63,9 @@ async function syncToPostmanEnv(validItem) {
 
     const updates = {
       baseUrl: BASE_URL,
-      username: validItem.user.username,
-      email: validItem.user.email,
-      password: validItem.user.password,
-      access_token: validItem.accessToken || '',
+      username: user.username,
+      email: user.email,
+      password: user.password,
     };
 
     const mergedMap = new Map(existingValues.map((v) => [v.key, v]));
@@ -120,12 +73,12 @@ async function syncToPostmanEnv(validItem) {
       mergedMap.set(key, {
         key,
         value: String(value),
-        type: key === 'password' || key === 'access_token' ? 'secret' : 'default',
+        type: key === 'password' ? 'secret' : 'default',
         enabled: true,
       });
     }
 
-    const putRes = await fetch(`https://api.getpostman.com/environments/${POSTMAN_ENV_ID}`, {
+    await fetch(`https://api.getpostman.com/environments/${POSTMAN_ENV_ID}`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
@@ -139,86 +92,41 @@ async function syncToPostmanEnv(validItem) {
       }),
     });
 
-    if (!putRes.ok) {
-      const errText = await putRes.text();
-      console.error(`\n[Postman Sync] Lỗi (${putRes.status}): ${errText}`);
-      return;
-    }
-
-    console.log(`\n[Postman Sync] Đã cập nhật thành công lên Environment "${envName}":`);
-    console.log(`  - email        : ${validItem.user.email}`);
-    console.log(`  - password     : ${validItem.user.password}`);
-    console.log(`  - access_token : ${validItem.accessToken ? validItem.accessToken.slice(0, 25) + '...' : '(trống)'}`);
+    console.log(`[Postman Sync] Đã cập nhật user "${user.email}" lên "${envName}".`);
   } catch (err) {
-    console.error(`\n[Postman Sync] Lỗi kết nối Postman API: ${err.message}`);
+    console.error(`[Postman Sync] Lỗi: ${err.message}`);
   }
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function runPerformanceTest() {
-  console.log(`=== BẮT ĐẦU TEST TẠO USER & ĐỒNG BỘ POSTMAN ===`);
-  console.log(`Target: ${BASE_URL} | Tổng user: ${TOTAL_USERS} | Đồng thời: ${CONCURRENCY}\n`);
-
+async function main() {
   const users = Array.from({ length: TOTAL_USERS }, (_, i) => generateRandomUser(i + 1));
-  const results = [];
-  const totalStart = performance.now();
+  const created = [];
+  const failed = [];
 
   for (let i = 0; i < users.length; i += CONCURRENCY) {
     const batch = users.slice(i, i + CONCURRENCY);
-    const batchResults = await Promise.all(batch.map((u) => registerAndLogin(u)));
-    results.push(...batchResults);
+    const batchRes = await Promise.all(batch.map((u) => createUser(u)));
 
-    const doneCount = Math.min(i + CONCURRENCY, users.length);
-    console.log(`Đã xử lý: ${doneCount}/${TOTAL_USERS} users...`);
+    for (const item of batchRes) {
+      if (item.ok) created.push(item.user);
+      else failed.push(item);
+    }
 
     if (i + CONCURRENCY < users.length && DELAY_MS > 0) {
       await sleep(DELAY_MS);
     }
   }
 
-  const totalDurationMs = Number((performance.now() - totalStart).toFixed(2));
-
-  const registeredList = results.filter(
-    (r) => r.registerStatus && r.registerStatus >= 200 && r.registerStatus < 300,
-  );
-  const successList = results.filter((r) => !r.error);
-  const failedList = results.filter((r) => r.error);
-
-  const avgRegTime =
-    registeredList.length > 0
-      ? registeredList.reduce((sum, r) => sum + r.registerTimeMs, 0) / registeredList.length
-      : 0;
-  const maxRegTime =
-    registeredList.length > 0 ? Math.max(...registeredList.map((r) => r.registerTimeMs)) : 0;
-  const minRegTime =
-    registeredList.length > 0 ? Math.min(...registeredList.map((r) => r.registerTimeMs)) : 0;
-
-  const avgLoginTime =
-    successList.length > 0
-      ? successList.reduce((sum, r) => sum + r.loginTimeMs, 0) / successList.length
-      : 0;
-
-  console.log(`\n=== KẾT QUẢ PERFORMANCE TEST ===`);
-  console.log(`Tổng thời gian chạy     : ${totalDurationMs} ms (${(totalDurationMs / 1000).toFixed(2)}s)`);
-  console.log(`Thành công              : ${successList.length}/${TOTAL_USERS}`);
-  console.log(`Thất bại                : ${failedList.length}/${TOTAL_USERS}`);
-  console.log(`Register TB / Min / Max : ${avgRegTime.toFixed(2)} ms / ${minRegTime} ms / ${maxRegTime} ms`);
-  console.log(`Login TB                : ${avgLoginTime.toFixed(2)} ms`);
-
-  if (failedList.length > 0) {
-    console.log(`\n--- CHI TIẾT LỖI (TỐI ĐA 5 DÒNG ĐẦU) ---`);
-    failedList.slice(0, 5).forEach((f) => console.log(`- ${f.user.email}: ${f.error}`));
+  console.log(`Tạo xong: ${created.length}/${TOTAL_USERS} user | Lỗi: ${failed.length}`);
+  if (failed.length > 0) {
+    failed.slice(0, 5).forEach((f) => console.log(`- ${f.user.email}: ${f.error}`));
   }
 
-  // Lấy user thành công mới nhất có accessToken để đồng bộ lên Postman Environment
-  const tokenReadyList = successList.filter((r) => Boolean(r.accessToken));
-  if (tokenReadyList.length > 0) {
-    const latestValid = tokenReadyList[tokenReadyList.length - 1];
-    await syncToPostmanEnv(latestValid);
-  } else if (successList.length > 0) {
-    console.log('\n[Postman Sync] Có user thành công nhưng không lấy được access_token.');
+  if (created.length > 0) {
+    await syncLastUserToPostman(created[created.length - 1]);
   }
 }
 
-runPerformanceTest();
+main();
